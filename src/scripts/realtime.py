@@ -1,11 +1,12 @@
 import logging
-import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from aiohttp import ClientTimeout, ClientSession
 from bs4 import BeautifulSoup, Tag
+
+from utils.api_key import get_bus_api_key
 
 
 @dataclass(frozen=True)
@@ -33,10 +34,11 @@ def required_text(parent: Tag, name: str) -> str:
 async def get_realtime_data(stop_id: int, route_id_list: list[int]) -> BusRealtimeSnapshot:
     timeout = ClientTimeout(total=3.0)
     async with ClientSession(timeout=timeout) as session:
-        api_key = os.getenv("BUS_API_KEY") or SAMPLE_API_KEY
+        bus_api_key = get_bus_api_key()
+        api_key = bus_api_key or SAMPLE_API_KEY
         # Keep the legacy feed as a working fallback when a data.go.kr key is
         # absent or the additive GBIS v2 service is unavailable.
-        if os.getenv("BUS_API_KEY"):
+        if bus_api_key:
             try:
                 async with session.get(
                     V2_URL,
