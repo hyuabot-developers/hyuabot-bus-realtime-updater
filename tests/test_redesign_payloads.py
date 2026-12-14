@@ -153,3 +153,40 @@ def test_bus_v2_request_sends_the_decoded_service_key(monkeypatch):
         asyncio.run(get_realtime_data(7001, [1001]))
 
     assert session.calls[0][1]["params"]["serviceKey"] == "ab/cd=="
+
+
+def _arrival_payload(route_type_code, seats):
+    return {"response": {"msgHeader": {"resultCode": 0}, "msgBody": {"busArrivalList": [{
+        "routeId": 1001, "routeTypeCd": route_type_code,
+        "locationNo1": 2, "predictTime1": 4, "remainSeatCnt1": seats, "lowPlate1": 0,
+        "stationNm1": "한대앞역", "plateNo1": "경기73바1131", "crowded1": 1, "stateCd1": 0,
+        "locationNo2": "", "predictTime2": "", "remainSeatCnt2": "",
+    }]}}}
+
+
+def test_v2_general_bus_seat_count_is_unknown_not_full():
+    # GBIS v2 reports 0 seats for standing-room buses (e.g. route 62, type 13);
+    # the legacy feed reported -1, which clients treat as "no seat info".
+    snapshot = parse_realtime_v2_data(_arrival_payload(13, 0), 7001, [1001])
+    assert [item["remaining_seat_count"] for item in snapshot.arrival_items] == [-1]
+
+
+def test_v2_seated_bus_keeps_reported_seat_count_including_full():
+    assert parse_realtime_v2_data(_arrival_payload(11, 41), 7001, [1001]).arrival_items[0]["remaining_seat_count"] == 41
+    assert parse_realtime_v2_data(_arrival_payload(11, 0), 7001, [1001]).arrival_items[0]["remaining_seat_count"] == 0
+    assert parse_realtime_v2_data(_arrival_payload(None, 7), 7001, [1001]).arrival_items[0]["remaining_seat_count"] == 7
+
+
+def test_v2_general_bus_location_seat_count_is_null():
+    payload = {"response": {"msgHeader": {"resultCode": 0}, "msgBody": {"busLocationList": [
+        {"plateNo": "경기73바1131", "stationSeq": 3, "remainSeatCnt": 0, "routeTypeCd": 13, "crowded": 1},
+        {"plateNo": "경기70사1225", "stationSeq": 5, "remainSeatCnt": 0, "routeTypeCd": 11, "crowded": 2},
+    ]}}}
+    seats = [item["remaining_seat_count"] for item in parse_bus_locations(payload, 1001)]
+    assert seats == [None, 0]
+
+
+def test_location_no_data_result_code_means_no_running_vehicles():
+    payload = {"response": {"msgHeader": {"resultCode": 4, "resultMessage": "결과가 존재하지 않습니다."}}}
+    assert parse_bus_locations(payload, 1001) == []
+    assert parse_route_stations(payload, 1001) == []
