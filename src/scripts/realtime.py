@@ -7,6 +7,7 @@ from aiohttp import ClientTimeout, ClientSession
 from bs4 import BeautifulSoup, Tag
 
 from utils.api_key import get_bus_api_key
+from utils.seats import UNKNOWN_SEAT_COUNT, route_reports_seats
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,7 @@ def parse_realtime_v2_data(
         route_id = _optional_int(item.get("routeId"))
         if route_id is None or route_id not in route_id_set:
             continue
+        reports_seats = route_reports_seats(item.get("routeTypeCd"))
         for arrival_seq in (1, 2):
             location_no = _optional_int(item.get(f"locationNo{arrival_seq}"))
             if location_no is None or location_no < 0:
@@ -103,7 +105,10 @@ def parse_realtime_v2_data(
                 "stop_id": stop_id,
                 "arrival_seq": arrival_seq,
                 "remaining_stop_count": location_no,
-                "remaining_seat_count": _optional_int(item.get(f"remainSeatCnt{arrival_seq}")) or 0,
+                "remaining_seat_count": (
+                    _optional_int(item.get(f"remainSeatCnt{arrival_seq}")) or 0
+                    if reports_seats else UNKNOWN_SEAT_COUNT
+                ),
                 "remaining_time": timedelta(minutes=predict_minutes or 0),
                 "low_plate": _optional_int(item.get(f"lowPlate{arrival_seq}")) == 1,
                 "current_stop_name": item.get(f"stationNm{arrival_seq}") or None,

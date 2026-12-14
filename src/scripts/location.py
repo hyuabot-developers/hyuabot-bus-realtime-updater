@@ -9,18 +9,23 @@ from sqlalchemy.orm import Session
 
 from models import BusLocation, BusRouteStation, BusRouteStop
 from utils.api_key import get_bus_api_key
+from utils.seats import route_reports_seats
 
 
 BASE_URL = "https://apis.data.go.kr/6410000/busrouteservice/v2"
 ROUTE_STATION_URL = f"{BASE_URL}/getBusRouteStationListv2"
 BUS_LOCATION_URL = "https://apis.data.go.kr/6410000/buslocationservice/v2/getBusLocationListv2"
 ROUTE_STATION_TTL = timedelta(hours=24)
+# GBIS result code "4": no data, e.g. no vehicle is running on the route.
+NO_DATA_RESULT_CODES = {"4"}
 
 
 def _items(payload: dict[str, Any]) -> list[dict[str, Any]]:
     response = payload.get("response", payload)
     header = response.get("header", response.get("msgHeader", {}))
     code = str(header.get("resultCode", "0"))
+    if code in NO_DATA_RESULT_CODES:
+        return []
     if code not in {"0", "00"}:
         raise RuntimeError(f"GBIS v2 request failed ({code})")
     body = response.get("body", response.get("msgBody", {}))
@@ -87,7 +92,9 @@ def parse_bus_locations(
             "station_seq": station_seq,
             "station_id": _int(item.get("stationId")),
             "crowded": _int(item.get("crowded")),
-            "remaining_seat_count": _int(item.get("remainSeatCnt")),
+            "remaining_seat_count": (
+                _int(item.get("remainSeatCnt")) if route_reports_seats(item.get("routeTypeCd")) else None
+            ),
             "low_plate": bool(_int(item.get("lowPlate"))) if item.get("lowPlate") is not None else None,
             "state_code": _int(item.get("stateCd")),
             "last_updated_time": last_updated_time,
