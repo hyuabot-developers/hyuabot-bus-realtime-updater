@@ -16,6 +16,9 @@ BASE_URL = "https://apis.data.go.kr/6410000/busrouteservice/v2"
 ROUTE_STATION_URL = f"{BASE_URL}/getBusRouteStationListv2"
 BUS_LOCATION_URL = "https://apis.data.go.kr/6410000/buslocationservice/v2/getBusLocationListv2"
 ROUTE_STATION_TTL = timedelta(hours=24)
+# Vehicle positions older than this are dropped when a refresh fails (e.g. the
+# daily quota is used up), so clients never show a bus where it was long ago.
+LOCATION_STALE_TTL = timedelta(minutes=3)
 # GBIS result code "4": no data, e.g. no vehicle is running on the route.
 NO_DATA_RESULT_CODES = {"4"}
 
@@ -152,3 +155,7 @@ async def refresh_bus_route_data(db_session: Session, now: datetime | None = Non
                     db_session.execute(insert(BusLocation).values(locations))
             except Exception as error:  # noqa: BLE001 - one route cannot block other route snapshots
                 logging.warning("Skipping bus route %s location refresh: %s", route_id, error)
+                db_session.execute(delete(BusLocation).where(
+                    BusLocation.route_id == route_id,
+                    BusLocation.last_updated_time < current_time - LOCATION_STALE_TTL,
+                ))

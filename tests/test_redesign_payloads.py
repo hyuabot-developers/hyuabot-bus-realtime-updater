@@ -190,3 +190,20 @@ def test_location_no_data_result_code_means_no_running_vehicles():
     payload = {"response": {"msgHeader": {"resultCode": 4, "resultMessage": "결과가 존재하지 않습니다."}}}
     assert parse_bus_locations(payload, 1001) == []
     assert parse_route_stations(payload, 1001) == []
+
+
+def test_legacy_fallback_always_uses_the_sample_key(monkeypatch):
+    # The legacy feed rejects data.go.kr keys (resultCode 5), so after a v2
+    # failure such as 429 it must still be called with its sample key.
+    monkeypatch.setenv("BUS_API_KEY", "ab%2Fcd%3D%3D")
+    v1_xml = (FIXTURES / "bus_realtime_v1.xml").read_text()
+    session = FakeSession([
+        FakeResponse({"response": {"header": {"resultCode": "30"}, "body": {"items": []}}}, True),
+        FakeResponse(v1_xml, False),
+    ])
+
+    with patch("scripts.realtime.ClientSession", return_value=session):
+        asyncio.run(get_realtime_data(7001, [1001]))
+
+    assert session.calls[0][1]["params"]["serviceKey"] == "ab/cd=="
+    assert session.calls[1][1]["params"]["serviceKey"] == "1234567890"
