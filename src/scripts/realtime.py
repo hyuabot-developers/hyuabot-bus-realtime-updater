@@ -6,7 +6,7 @@ from typing import Any
 from aiohttp import ClientTimeout, ClientSession
 from bs4 import BeautifulSoup, Tag
 
-from utils.api_key import get_bus_api_key
+from utils.api_key import get_bus_api_key, use_v2_arrivals
 from utils.seats import UNKNOWN_SEAT_COUNT, route_reports_seats
 
 
@@ -35,7 +35,7 @@ def required_text(parent: Tag, name: str) -> str:
 async def get_realtime_data(stop_id: int, route_id_list: list[int]) -> BusRealtimeSnapshot:
     timeout = ClientTimeout(total=3.0)
     async with ClientSession(timeout=timeout) as session:
-        bus_api_key = get_bus_api_key()
+        bus_api_key = get_bus_api_key() if use_v2_arrivals() else None
         # Keep the legacy feed as a working fallback when a data.go.kr key is
         # absent or the additive GBIS v2 service is unavailable (e.g. 429 once
         # the daily quota is used up).
