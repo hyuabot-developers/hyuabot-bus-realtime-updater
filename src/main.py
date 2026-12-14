@@ -3,7 +3,7 @@ import logging
 import os
 import time
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, select, delete, func
 from sqlalchemy.dialects.postgresql import insert
@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from models import BusRouteStop, BusRealtime
 from scripts.location import refresh_bus_route_data
 from scripts.realtime import BusRealtimeSnapshot, get_realtime_data
+from utils.api_key import location_interval_minutes
 from utils.database import get_db_engine, get_master_db_engine
 
 DEFAULT_STALE_TTL_SECONDS = 120
@@ -33,6 +34,12 @@ def _stale_ttl_seconds() -> int:
         )
         return DEFAULT_STALE_TTL_SECONDS
     return value
+
+
+def should_refresh_locations(now: datetime) -> bool:
+    """Refresh GBIS v2 vehicle locations only every few minutes (quota)."""
+    minute_of_day = now.hour * 60 + now.minute
+    return minute_of_day % location_interval_minutes() == 0
 
 
 async def main(iteration: int = 0):
@@ -86,7 +93,7 @@ async def execute_script(session, iteration: int = 0):
         session.execute(delete(BusRealtime).where(
             BusRealtime.last_updated_time < func.now() - timedelta(seconds=stale_ttl_seconds)
         ))
-    if iteration == 0:
+    if iteration == 0 and should_refresh_locations(datetime.now(timezone.utc)):
         try:
             await refresh_bus_route_data(session)
         except Exception as error:  # noqa: BLE001 - route/location data is additive

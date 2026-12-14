@@ -103,6 +103,7 @@ def test_route_station_refresh_uses_a_24_hour_ttl():
 
 def test_bus_v2_auth_error_falls_back_to_v1_fixture(monkeypatch):
     monkeypatch.setenv("BUS_API_KEY", "fixture-key")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     v1_xml = (FIXTURES / "bus_realtime_v1.xml").read_text()
     session = FakeSession([
         FakeResponse({"response": {"header": {"resultCode": "30"}, "body": {"items": []}}}, True),
@@ -119,6 +120,7 @@ def test_bus_v2_auth_error_falls_back_to_v1_fixture(monkeypatch):
 
 def test_bus_v2_no_data_result_code_is_an_empty_snapshot_without_fallback(monkeypatch):
     monkeypatch.setenv("BUS_API_KEY", "fixture-key")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     session = FakeSession([
         FakeResponse({"response": {"header": {"resultCode": "4"}, "body": {"items": []}}}, True),
     ])
@@ -136,10 +138,14 @@ def test_bus_api_key_is_decoded_so_aiohttp_does_not_double_encode_it(monkeypatch
     from utils.api_key import get_bus_api_key
 
     monkeypatch.setenv("BUS_API_KEY", "ab%2Bcd%2Fef%3D%3D")
+
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     assert get_bus_api_key() == "ab+cd/ef=="
     monkeypatch.setenv("BUS_API_KEY", "ab+cd/ef==")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     assert get_bus_api_key() == "ab+cd/ef=="
     monkeypatch.setenv("BUS_API_KEY", "  ")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     assert get_bus_api_key() is None
     monkeypatch.delenv("BUS_API_KEY")
     assert get_bus_api_key() is None
@@ -147,6 +153,7 @@ def test_bus_api_key_is_decoded_so_aiohttp_does_not_double_encode_it(monkeypatch
 
 def test_bus_v2_request_sends_the_decoded_service_key(monkeypatch):
     monkeypatch.setenv("BUS_API_KEY", "ab%2Fcd%3D%3D")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     session = FakeSession([FakeResponse(fixture("bus_realtime_v2.json"), True)])
 
     with patch("scripts.realtime.ClientSession", return_value=session):
@@ -196,6 +203,7 @@ def test_legacy_fallback_always_uses_the_sample_key(monkeypatch):
     # The legacy feed rejects data.go.kr keys (resultCode 5), so after a v2
     # failure such as 429 it must still be called with its sample key.
     monkeypatch.setenv("BUS_API_KEY", "ab%2Fcd%3D%3D")
+    monkeypatch.setenv("BUS_ARRIVAL_V2", "1")
     v1_xml = (FIXTURES / "bus_realtime_v1.xml").read_text()
     session = FakeSession([
         FakeResponse({"response": {"header": {"resultCode": "30"}, "body": {"items": []}}}, True),
@@ -207,3 +215,29 @@ def test_legacy_fallback_always_uses_the_sample_key(monkeypatch):
 
     assert session.calls[0][1]["params"]["serviceKey"] == "ab/cd=="
     assert session.calls[1][1]["params"]["serviceKey"] == "1234567890"
+
+
+def test_v2_arrivals_are_opt_in_and_default_to_the_legacy_feed(monkeypatch):
+    monkeypatch.setenv("BUS_API_KEY", "real-key")
+    monkeypatch.delenv("BUS_ARRIVAL_V2", raising=False)
+    v1_xml = (FIXTURES / "bus_realtime_v1.xml").read_text()
+    session = FakeSession([FakeResponse(v1_xml, False)])
+
+    with patch("scripts.realtime.ClientSession", return_value=session):
+        snapshot = asyncio.run(get_realtime_data(7001, [1001]))
+
+    assert len(session.calls) == 1
+    assert session.calls[0][1]["params"]["serviceKey"] == "1234567890"
+    assert snapshot.arrival_items[0]["remaining_stop_count"] == 3
+
+
+def test_location_refresh_runs_every_configured_minutes(monkeypatch):
+    from main import should_refresh_locations
+
+    monkeypatch.delenv("BUS_LOCATION_INTERVAL_MINUTES", raising=False)
+    assert should_refresh_locations(datetime(2026, 12, 14, 7, 0, tzinfo=timezone.utc))
+    assert not should_refresh_locations(datetime(2026, 12, 14, 7, 1, tzinfo=timezone.utc))
+    monkeypatch.setenv("BUS_LOCATION_INTERVAL_MINUTES", "1")
+    assert should_refresh_locations(datetime(2026, 12, 14, 7, 1, tzinfo=timezone.utc))
+    monkeypatch.setenv("BUS_LOCATION_INTERVAL_MINUTES", "oops")
+    assert should_refresh_locations(datetime(2026, 12, 14, 7, 2, tzinfo=timezone.utc))
