@@ -36,14 +36,14 @@ async def get_realtime_data(stop_id: int, route_id_list: list[int]) -> BusRealti
     timeout = ClientTimeout(total=3.0)
     async with ClientSession(timeout=timeout) as session:
         bus_api_key = get_bus_api_key()
-        api_key = bus_api_key or SAMPLE_API_KEY
         # Keep the legacy feed as a working fallback when a data.go.kr key is
-        # absent or the additive GBIS v2 service is unavailable.
+        # absent or the additive GBIS v2 service is unavailable (e.g. 429 once
+        # the daily quota is used up).
         if bus_api_key:
             try:
                 async with session.get(
                     V2_URL,
-                    params={"serviceKey": api_key, "stationId": stop_id, "format": "json"},
+                    params={"serviceKey": bus_api_key, "stationId": stop_id, "format": "json"},
                 ) as response:
                     response.raise_for_status()
                     return parse_realtime_v2_data(await response.json(), stop_id, route_id_list)
@@ -51,7 +51,9 @@ async def get_realtime_data(stop_id: int, route_id_list: list[int]) -> BusRealti
                 logging.warning("GBIS v2 failed for stop %s; trying the legacy feed: %s", stop_id, error)
         async with session.get(
             LEGACY_URL,
-            params={"serviceKey": api_key, "stationId": stop_id},
+            # The legacy GBIS feed only accepts its sample key; a data.go.kr key
+            # is rejected with resultCode 5, which would break the fallback.
+            params={"serviceKey": SAMPLE_API_KEY, "stationId": stop_id},
         ) as response:
             response.raise_for_status()
             response_text = await response.text()
