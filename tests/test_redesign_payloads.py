@@ -130,3 +130,26 @@ def test_bus_v2_no_data_result_code_is_an_empty_snapshot_without_fallback(monkey
     assert snapshot.stop_id == 7001
     assert snapshot.route_ids == (1001,)
     assert snapshot.arrival_items == []
+
+
+def test_bus_api_key_is_decoded_so_aiohttp_does_not_double_encode_it(monkeypatch):
+    from utils.api_key import get_bus_api_key
+
+    monkeypatch.setenv("BUS_API_KEY", "ab%2Bcd%2Fef%3D%3D")
+    assert get_bus_api_key() == "ab+cd/ef=="
+    monkeypatch.setenv("BUS_API_KEY", "ab+cd/ef==")
+    assert get_bus_api_key() == "ab+cd/ef=="
+    monkeypatch.setenv("BUS_API_KEY", "  ")
+    assert get_bus_api_key() is None
+    monkeypatch.delenv("BUS_API_KEY")
+    assert get_bus_api_key() is None
+
+
+def test_bus_v2_request_sends_the_decoded_service_key(monkeypatch):
+    monkeypatch.setenv("BUS_API_KEY", "ab%2Fcd%3D%3D")
+    session = FakeSession([FakeResponse(fixture("bus_realtime_v2.json"), True)])
+
+    with patch("scripts.realtime.ClientSession", return_value=session):
+        asyncio.run(get_realtime_data(7001, [1001]))
+
+    assert session.calls[0][1]["params"]["serviceKey"] == "ab/cd=="

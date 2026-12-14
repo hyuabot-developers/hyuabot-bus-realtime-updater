@@ -1,5 +1,4 @@
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -9,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from models import BusLocation, BusRouteStation, BusRouteStop
+from utils.api_key import get_bus_api_key
 
 
 BASE_URL = "https://apis.data.go.kr/6410000/busrouteservice/v2"
@@ -105,7 +105,7 @@ async def _get_json(session: ClientSession, url: str, route_id: int, api_key: st
 
 
 async def refresh_bus_route_data(db_session: Session, now: datetime | None = None) -> None:
-    api_key = os.getenv("BUS_API_KEY")
+    api_key = get_bus_api_key()
     if not api_key:
         logging.warning("Skipping GBIS v2 route and location APIs because BUS_API_KEY is not set.")
         return
